@@ -117,7 +117,10 @@ namespace Mdex {
                             if (row.get_height () == 0) {
                                 return GLib.Source.CONTINUE;
                             }
-                            (row.get_ancestor (typeof (Gtk.Viewport)) as Gtk.Viewport).scroll_to (row, null);
+                            var viewport = row.get_ancestor (typeof (Gtk.Viewport)) as Gtk.Viewport;
+                            if (viewport != null) {
+                                viewport.scroll_to (row, null);
+                            }
                             return GLib.Source.REMOVE;
                         });
                     }
