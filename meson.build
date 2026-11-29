@@ -7,6 +7,8 @@ valac = meson.get_compiler('vala')
 
 # GLib.dgettext includes gi18n-lib.h, which refuses to compile without a gettext package name.
 add_project_arguments('-DGETTEXT_PACKAGE="mdex"', language: 'c')
+# The C is valac output, so its warnings cannot be fixed in our Vala sources.
+add_project_arguments('-w', language: 'c')
 
 dependencies = [
   dependency('gtk4'),
