@@ -9,6 +9,7 @@ namespace Mdex {
         public Preview preview;
         private bool preview_focused_last = false;
         private string session = "Mdex";
+        private string project = "";
 
         private Gtk.MenuButton export_button;
         private Gtk.Label subtitle_label;
@@ -297,8 +298,14 @@ namespace Mdex {
             refresh_title ();
         }
 
+        /** Puts the project name first in the title, so a window list shows which project a document belongs to. */
+        public void set_project (string name) {
+            project = name.strip ();
+            refresh_title ();
+        }
+
         private void refresh_title () {
-            title = subtitle_label.label + " — " + session;
+            title = (project != "" ? project + " — " : "") + subtitle_label.label + " — " + session;
         }
 
         public void show_toast (string title) {

@@ -148,6 +148,7 @@ Options:
                     window.editor.lock_until_click ();
                     window.present ();
                 });
+                window.set_project (GLib.Environment.get_variable ("MDEX_PROJECT") ?? "");
                 // Never waited on: the document opens with the plain title, and the session name follows if herdr answers in time.
                 Herdr.session_name.begin (pane, (obj, res) => {
                     string? name = Herdr.session_name.end (res);

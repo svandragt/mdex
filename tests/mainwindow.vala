@@ -294,6 +294,13 @@ public static int main (string[] args) {
     check ("the title ends with the session name once it is set", window.title == "notes.md — 13 · 42 release notes");
     window.set_subtitle ("other.md");
     check ("another document keeps the session name in the title", window.title == "other.md — 13 · 42 release notes");
+    window.set_project ("mdex");
+    check ("the title starts with the project name once it is set", window.title == "mdex — other.md — 13 · 42 release notes");
+    window.set_subtitle ("notes.md");
+    check ("another document keeps the project name in the title", window.title == "mdex — notes.md — 13 · 42 release notes");
+    window.set_project ("  ");
+    check ("a blank project name leaves the plain title", window.title == "notes.md — 13 · 42 release notes");
+    window.set_project ("mdex");
 
     int replaced = 0;
     window.open_requested.connect (() => replaced++);

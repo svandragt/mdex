@@ -7,6 +7,14 @@ description: Answer the review comments a person left on a Markdown document in 
 
 A person reviews a Markdown document in mdex by selecting text in the rendered preview and commenting on it. The comments live in a JSON file outside the document. You read them, edit the document, and write a reply on each comment you answered. mdex shows the reply and reloads the document.
 
+## Open the document
+
+Launch mdex with `MDEX_PROJECT` set to the project's name, the name of the main checkout's directory, which is the same in a linked worktree (`basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`). The window title then starts with it, as `my-project — notes.md`, so the person can tell which project's document it is. A document that is already open in a window keeps that window's title:
+
+```sh
+(MDEX_PROJECT="<project>" setsid mdex "<file>" >/dev/null 2>&1 &)
+```
+
 ## Find the comments file
 
 Run `mdex --comments-path <file>`. It prints the path and exits. It needs a display, because mdex starts a GTK application first.
