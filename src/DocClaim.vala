@@ -84,6 +84,19 @@ namespace Mdex {
             }
         }
 
+        /** Whether a window has path open, without asking it to come forward. False when the bus can't be reached. */
+        public static bool has_owner (string path) {
+            try {
+                return Bus.get_sync (BusType.SESSION).call_sync (
+                    "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                    new Variant ("(s)", bus_name (path)), new VariantType ("(b)"), DBusCallFlags.NONE, TIMEOUT_MS
+                ).get_child_value (0).get_boolean ();
+            } catch (GLib.Error e) {
+                warning ("cannot look for the window with %s: %s", path, e.message);
+                return false;
+            }
+        }
+
         /**
          * Asks every window launched from pane to come forward and returns how many did. A window from before
          * panes were recorded has no pane property, and a name can vanish between listing and asking: both are skipped.

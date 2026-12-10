@@ -157,3 +157,12 @@ herdr_test = executable(
 )
 
 test('herdr', herdr_test)
+
+# wants_focus is a pure function, so it compiles in on its own.
+focus_test = executable(
+  'test-focus',
+  files('focus.vala') + focus_source,
+  dependencies: dependencies,
+)
+
+test('focus', focus_test)

@@ -15,6 +15,8 @@ Launch mdex with `MDEX_PROJECT` set to the project's name, the name of the main 
 (MDEX_PROJECT="<project>" setsid mdex "<file>" >/dev/null 2>&1 &)
 ```
 
+This launch has no click behind it, so mdex opens the window minimised in the dock and leaves keyboard focus where it is. End your reply with a link to the document, as `[Open in mdex](<absolute path>)`. When the person opens that link in their editor, mdex brings the window forward.
+
 ## Find the comments file
 
 Run `mdex --comments-path <file>`. It prints the path and exits. It needs a display, because mdex starts a GTK application first.

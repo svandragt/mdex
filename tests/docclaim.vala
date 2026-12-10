@@ -90,6 +90,16 @@ private void check_raise () throws GLib.Error {
     check ("the claim is on the bus", wait_for_owner (bus, Mdex.DocClaim.bus_name ("/mdex-test/%s.md".printf (pane))));
     check ("the old-style window is on the bus", wait_for_owner (bus, Mdex.DocClaim.bus_name ("/mdex-test/old-%s.md".printf (pane))));
 
+    check ("a claimed file has an owner", Mdex.DocClaim.has_owner ("/mdex-test/%s.md".printf (pane)));
+    check ("an unclaimed file has no owner", !Mdex.DocClaim.has_owner ("/mdex-test/none-%s.md".printf (pane)));
+    // A present request would arrive as a bus message, so give the loop a chance to deliver one.
+    for (int i = 0; i < 10; i++) {
+        while (MainContext.default ().iteration (false)) {
+        }
+        Thread.usleep (20000);
+    }
+    check ("asking for the owner does not present it", token == null);
+
     check ("a raise for another pane finds nothing", raise_in_thread ("mdex-test-other-pane", "other") == 0 && token == null);
     check ("a raise with no pane finds nothing", raise_in_thread ("", "none") == 0 && token == null);
     check ("a raise for the pane finds its window", raise_in_thread (pane, "tok") == 1);
