@@ -646,6 +646,9 @@ Options:
 }
 
 public static int main (string[] args) {
+    // gala 8.6 (mutter 51) fails to import the DRM syncobj that GTK's Vulkan renderer sends with a popup and drops the connection; GL sends none.
+    // shortcut: forces GL whenever GSK_RENDERER is unset; drop it once the compositor imports syncobjs.
+    Environment.set_variable ("GSK_RENDERER", "ngl", false);
     var app = new Mdex.Application ();
     return app.run (args);
 }
