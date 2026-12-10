@@ -55,6 +55,9 @@ private async void check_page (Mdex.Preview preview) {
     yield wait_ms (300);
 
     check ("an inline onerror handler does not run", (yield ask (preview, "return typeof window.pwned;")) == "undefined");
+    // shell.html holds the script of a served page too, which must do nothing in the preview.
+    check ("the preview has none of the served page's elements",
+        (yield ask (preview, "return String(document.getElementById('mdex-toggle') === null && document.getElementById('mdex-panel') === null && document.getElementById('mdex-ask') === null);")) == "true");
     check ("a <br> in a table cell still renders", (yield ask (preview, "return String(document.querySelector('td br') !== null);")) == "true");
 
     yield ask (preview, "getSelection().selectAllChildren(document.getElementById('output')); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); return '';");

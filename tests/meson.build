@@ -166,3 +166,23 @@ focus_test = executable(
 )
 
 test('focus', focus_test)
+
+# Serves in-process on a loopback port and keeps the comments in a temp cache directory, so it needs no display or session.
+server_test = executable(
+  'test-server',
+  files('server.vala') + server_source + preview_source + comments_source + coverage_source,
+  mdex_resources,
+  dependencies: dependencies,
+)
+
+test('server', server_test)
+
+# Loads the served page in a bare WebView against an in-process server, so it needs a display; the test skips (exit 77) without one.
+serverpage_test = executable(
+  'test-serverpage',
+  files('serverpage.vala') + server_source + preview_source + comments_source + coverage_source,
+  mdex_resources,
+  dependencies: dependencies,
+)
+
+test('serverpage', serverpage_test)

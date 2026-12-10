@@ -81,6 +81,12 @@ A coding session that edits the same file can answer your comments. Its reply ap
 
 Comments are kept outside the document, in `~/.cache/mdex/comments/`, so they never end up in the file, its exports or its git diff. `mdex --comments-path notes.md` prints where the comments for `notes.md` live, for a session to find.
 
+## Read and comment in a browser
+
+To read and comment on a document in a browser, such as the browser pane of a coding tool, run `mdex --url notes.md`. It prints an address and exits. Open that address to see the document as the preview shows it, with its comment underlines and, for a ticket with a plan, its coverage. Select text and press C, or click the Comment button, to comment: type in the box that opens and press Enter, or Esc to cancel. The Comments button at the top right shows a list of the comments, open ones first, with Resolve and Dismiss, and Edit until a reply exists. Click a comment to scroll to its passage, or an underlined passage to find its comment. Web and mail links open in a new tab; other links show as plain text. The page updates when the document or its comments change on disk. The comments are the same ones the window shows, so `mdex --comments-path notes.md` still finds them.
+
+The first `mdex --url` starts a server in the background, with no window, and later calls reuse it. One server serves any number of documents. The address includes a key that gives access to the server, so do not share it. The server accepts connections from your computer only and serves only files whose names end in `.md`. It follows a symbolic link only when the file it points to also ends in `.md`. It runs until you log out or stop it with `pkill -f 'mdex --serve'`. `mdex --url` prints `mdex: ...` and exits with status 1 when the file is not a Markdown file or the server does not start.
+
 ## Ticket coverage
 
 Open a ticket file whose name ends in `.ticket.md`, such as `391.ticket.md`, with its plan next to it under the same name without `.ticket` (`391.md`), and mdex shows which parts of the ticket the plan covers. A ticket with no plan beside it looks like any other document.

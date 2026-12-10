@@ -207,6 +207,133 @@ html, body {
 }
 
 /*
+ * Served mode only: a browser fetched this page, and its script makes these elements, so the preview has none of them.
+ * The list is a side panel beside the document where there is room, and covers it in a narrow window.
+ */
+#mdex-toggle,
+#mdex-panel button {
+  padding: 2px 10px;
+  font: 13px/1.5 system-ui, sans-serif;
+  color: var(--fgColor-default, #1f2328);
+  background-color: var(--bgColor-muted, #f6f8fa);
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+#mdex-toggle {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  z-index: 30;
+}
+
+#mdex-panel,
+#mdex-ask {
+  box-sizing: border-box;
+  font: 13px/1.5 system-ui, sans-serif;
+  color: var(--fgColor-default, #1f2328);
+  background-color: var(--bgColor-default, #ffffff);
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+}
+
+#mdex-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, 100vw);
+  padding: 44px 8px 16px;
+  overflow-y: auto;
+  border-width: 0 0 0 1px;
+}
+
+#mdex-ask {
+  position: absolute;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(320px, calc(100vw - 16px));
+  padding: 8px;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px #1f232826;
+}
+
+#mdex-panel[hidden],
+#mdex-ask[hidden] {
+  display: none;
+}
+
+#mdex-panel input,
+#mdex-ask input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px 6px;
+  font: inherit;
+  color: inherit;
+  background-color: var(--bgColor-default, #ffffff);
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 4px;
+}
+
+.mdex-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background-color: var(--bgColor-muted, #f6f8fa);
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mdex-item:focus {
+  outline: 2px solid var(--focus-outlineColor, #0969da);
+}
+
+#mdex-panel details .mdex-item {
+  margin-top: 8px;
+}
+
+.mdex-quote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--fgColor-muted, #59636e);
+}
+
+.mdex-lost {
+  color: var(--fgColor-attention, #9a6700);
+}
+
+.mdex-body,
+.mdex-reply {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mdex-reply {
+  margin-left: 12px;
+}
+
+.mdex-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+@media (min-width: 900px) {
+  body.mdex-panel-open {
+    margin-right: 340px;
+  }
+}
+
+/*
  * The PDF export prints this page. WebKit applies these rules only while printing, so the preview is unchanged.
  * The marks are review aids for the author, so the PDF keeps the text and drops them. The colours are the light
  * theme's, because the dark theme's would print as a black page; the variables are the ones github-markdown.css reads.
@@ -235,7 +362,10 @@ html, body {
     break-inside: avoid;
   }
 
-  #mdex-comment {
+  #mdex-comment,
+  #mdex-toggle,
+  #mdex-panel,
+  #mdex-ask {
     display: none;
   }
 
@@ -548,9 +678,11 @@ html, body {
     commentButton.hidden = false;
   }
 
-  // A page without the handler (tests, older build) ignores the message.
+  // A page without the handler (tests, older build) ignores the message, unless it is served and its script takes it.
   function post(message) {
-    window.webkit?.messageHandlers?.mdex?.postMessage(message);
+    const handler = window.webkit?.messageHandlers?.mdex;
+    if (handler) handler.postMessage(message);
+    else window.mdex.onMessage?.(message);
   }
 
   function postComment() {
@@ -584,7 +716,10 @@ html, body {
     unescape: unescapeEntities,
 
     render(md) {
-      output.innerHTML = renderBlocks(md || "");
+      const html = renderBlocks(md || "");
+      // A served page sets inert, which parses the HTML apart from the page, so what it drops never takes effect.
+      if (window.mdex.inert) output.replaceChildren(window.mdex.inert(html));
+      else output.innerHTML = html;
       output.querySelectorAll("q").forEach(function (q) {
         if (q.getAttribute("cite") && !q.hasAttribute("title")) q.setAttribute("title", "Quoted from " + q.getAttribute("cite"));
       });
@@ -755,6 +890,266 @@ html, body {
       document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     },
   };
+})();
+</script>
+
+<script nonce="{{NONCE}}">
+// Served mode. A browser fetched this page from `mdex --serve` and there is no WebKit host to render into it, so
+// the page loads its document, its comments and its changes from the server. The preview has the handler: none of this runs there.
+(function () {
+  if (window.webkit?.messageHandlers?.mdex) return;
+  const mdex = window.mdex;
+  const output = document.getElementById("output");
+  // path and token, as `mdex --url` printed them; every route takes the token as a query parameter.
+  const query = location.search;
+  const path = new URLSearchParams(query).get("path");
+  // Every piece of text from a comment goes in through textContent, so a comment is never read as markup.
+  function h(tag, props, ...kids) {
+    const e = Object.assign(document.createElement(tag), props);
+    e.append(...kids.filter(Boolean));
+    return e;
+  }
+  const toggle = h("button", { id: "mdex-toggle", type: "button", onclick: function () { showPanel(panel.hidden); } });
+  const panel = h("aside", { id: "mdex-panel", hidden: true });
+  const askQuote = h("div", { className: "mdex-quote" });
+  const askInput = h("input", { type: "text", placeholder: "Comment" });
+  const askNote = h("div", { className: "mdex-lost" });
+  const ask = h("div", { id: "mdex-ask", hidden: true }, askQuote, askInput, askNote);
+  document.body.append(toggle, panel, ask);
+  document.documentElement.classList.add("mdex-served");
+
+  const dark = window.matchMedia("(prefers-color-scheme: dark)");
+  mdex.setTheme(dark.matches);
+  dark.addEventListener("change", function (e) { mdex.setTheme(e.matches); });
+
+  // The page's address holds the token, and a document can have the browser fetch from other hosts. A meta element
+  // can set a referrer policy or refresh the page away, an element can set its own referrer policy, and a link's ping
+  // address gets the page's address in a header when the link is clicked; each works once the HTML is in the
+  // page, so it is parsed into a template first and cleaned before it is attached. A style attribute is dropped
+  // there too: the page's style policy is not applied to it while it is parsed in the template, so it could load an image.
+  mdex.inert = function (html) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    template.content.querySelectorAll("meta").forEach(function (m) { m.remove(); });
+    template.content.querySelectorAll("[referrerpolicy], [ping], [style]").forEach(function (e) {
+      ["referrerpolicy", "ping", "style"].forEach(function (name) { e.removeAttribute(name); });
+    });
+    return template.content;
+  };
+
+  // Other navigations of the page's own, such as an area link, are stopped where the browser has the Navigation API.
+  window.navigation?.addEventListener("navigate", function (e) {
+    if (e.cancelable && !e.hashChange) e.preventDefault();
+  });
+
+  function send(route, body) {
+    return fetch(route + query, { method: "POST", body: JSON.stringify(Object.assign({ path: path }, body)) })
+      .then(function (r) { return r.ok; }, function () { return false; });
+  }
+
+  function showPanel(on) {
+    panel.hidden = !on;
+    document.body.classList.toggle("mdex-panel-open", on);
+  }
+
+  // Mirrors Preview.is_openable: web links, and mail links with the keys of a plain message. A mail client attaches
+  // the file that other keys, such as attach, name.
+  function openable(href) {
+    try {
+      const protocol = new URL(href).protocol;
+      if (protocol === "http:" || protocol === "https:") return true;
+      const q = href.indexOf("?");
+      return protocol === "mailto:" && (q < 0 || href.slice(q + 1).split("&").every(function (part) {
+        return !part || ["to", "cc", "bcc", "subject", "body"].includes(decodeURIComponent(part.split("=")[0]).toLowerCase());
+      }));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // The raw href is read, because a relative link resolves to this server. A link that is refused is left as text.
+  function tidyLinks() {
+    output.querySelectorAll("a, area").forEach(function (a) {
+      if (openable(a.getAttribute("href") || "")) {
+        a.setAttribute("target", "_blank");
+        a.setAttribute("rel", "noopener noreferrer");
+      } else {
+        a.removeAttribute("href");
+      }
+    });
+  }
+
+  // All comments, open first, as the server sent them; null when the comments file cannot be read.
+  let items = [];
+  // The ids of open comments whose text the page no longer holds.
+  let lost = new Set();
+  // What the list was built from. A refresh with the same data keeps the rows, so an edit in progress and an open group stay.
+  let shown = null;
+
+  function status(id, to) {
+    send("/api/status", { id: id, status: to }).then(load);
+  }
+
+  function edit(c, body) {
+    const input = h("input", { type: "text", value: c.body });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        input.replaceWith(body);
+      } else if (e.key === "Enter") {
+        send("/api/edit", { id: c.id, body: input.value }).then(function (ok) {
+          if (ok) load(); else input.replaceWith(body);
+        });
+      }
+    });
+    body.replaceWith(input);
+    input.focus();
+  }
+
+  function item(c) {
+    const answered = (c.reply || "").trim() !== "";
+    const body = h("div", { className: "mdex-body", textContent: c.body });
+    const row = h("div", {
+      className: "mdex-item",
+      tabIndex: -1,
+      onclick: function (e) { if (!e.target.closest("button, input")) mdex.revealQuote(c.quote, c.occurrence); },
+    },
+      h("div", { className: "mdex-quote", textContent: c.original_quote, title: c.original_quote }),
+      lost.has(c.id) && h("div", { className: "mdex-lost", textContent: "Text changed" }),
+      body,
+      answered && h("div", { className: "mdex-reply", textContent: c.reply }));
+    row.dataset.id = c.id;
+    if (c.status === "open") {
+      row.append(h("div", { className: "mdex-buttons" },
+        h("button", { type: "button", textContent: "Resolve", onclick: function () { status(c.id, "resolved"); } }),
+        h("button", { type: "button", textContent: "Dismiss", onclick: function () { status(c.id, "dismissed"); } }),
+        !answered && h("button", { type: "button", textContent: "Edit", onclick: function () { edit(c, body); } })));
+    }
+    return row;
+  }
+
+  function showList() {
+    const open = (items || []).filter(function (c) { return c.status === "open"; });
+    toggle.textContent = open.length ? "Comments (" + open.length + ")" : "Comments";
+    const sig = JSON.stringify([items, [...lost]]);
+    if (sig === shown) return;
+    shown = sig;
+    const keepOpen = panel.querySelector("details")?.open;
+    panel.replaceChildren();
+    if (!items) {
+      panel.append(h("div", { textContent: "The comments file cannot be read." }));
+    } else if (!items.length) {
+      panel.append(h("div", { textContent: "No comments. Select text in the page and press C." }));
+    } else {
+      open.forEach(function (c) { panel.append(item(c)); });
+      const done = items.filter(function (c) { return c.status !== "open"; });
+      if (done.length) {
+        panel.append(h("details", { open: !!keepOpen }, h("summary", { textContent: "Resolved and dismissed (" + done.length + ")" }), ...done.map(item)));
+      }
+    }
+  }
+
+  // A response that arrives after a newer request was made is out of date.
+  let latest = 0;
+  // The last response and the Markdown on the page: an identical response changes nothing, and unchanged Markdown is not rendered again.
+  let seen = null;
+  let rendered = null;
+
+  // Whether the page now shows the response to this request, so the caller knows it need not ask again.
+  async function load() {
+    const mine = ++latest;
+    let text;
+    try {
+      const res = await fetch("/api/doc" + query);
+      if (!res.ok) throw new Error("status " + res.status);
+      text = await res.text();
+    } catch (e) {
+      if (rendered === null) output.textContent = "Cannot load the document.";
+      return false;
+    }
+    if (mine !== latest) return false;
+    if (text === seen) return true;
+    try {
+      const doc = JSON.parse(text);
+      const y = window.scrollY;
+      if (doc.md !== rendered) {
+        mdex.render(doc.md);
+        rendered = doc.md;
+        tidyLinks();
+      }
+      // Coverage first: a comment's mark is then wrapped inside it, so the comment stays the tooltip under the pointer.
+      mdex.markCoverage(doc.coverage);
+      items = doc.comments;
+      const open = (items || []).filter(function (c) { return c.status === "open"; });
+      const found = mdex.markQuotes(open);
+      lost = new Set(open.filter(function (c, i) { return !found[i]; }).map(function (c) { return c.id; }));
+      showList();
+      window.scrollTo(0, y);
+      seen = text;
+    } catch (e) {
+      console.error(e);
+      return false;
+    }
+    return true;
+  }
+
+  let target = null;
+
+  function showAsk(quote, occurrence) {
+    const range = window.getSelection().getRangeAt(0);
+    const rects = range.getClientRects();
+    const r = rects[rects.length - 1] || range.getBoundingClientRect();
+    ask.style.top = window.scrollY + r.bottom + 6 + "px";
+    ask.style.left = window.scrollX + Math.max(8, Math.min(r.right, window.innerWidth - 328)) + "px";
+    target = { quote: quote, occurrence: occurrence };
+    askQuote.textContent = quote;
+    askQuote.title = quote;
+    askNote.textContent = "";
+    askInput.value = "";
+    ask.hidden = false;
+    askInput.focus();
+  }
+
+  askInput.addEventListener("keydown", async function (e) {
+    if (e.key === "Escape") {
+      ask.hidden = true;
+    } else if (e.key === "Enter") {
+      // The first comment of a document opens the list, as it opens the pane in the window.
+      const first = !(items && items.length);
+      if (await send("/api/comment", { quote: target.quote, body: askInput.value, occurrence: target.occurrence })) {
+        ask.hidden = true;
+        await load();
+        if (first) showPanel(true);
+      } else {
+        askNote.textContent = askInput.value.trim() ? "Comment not saved: the comments file cannot be read or written" : "Comment not saved: it has no text";
+      }
+    }
+  });
+  document.addEventListener("mousedown", function (e) { if (!ask.contains(e.target)) ask.hidden = true; });
+
+  mdex.onMessage = function (message) {
+    if (message.type === "comment") {
+      showAsk(message.quote, message.occurrence);
+    } else if (message.type === "open") {
+      showPanel(true);
+      Array.from(panel.querySelectorAll(".mdex-item")).find(function (row) { return row.dataset.id === message.id; })?.focus();
+    }
+  };
+
+  // Polled, because a stream open per page would use up the few connections a browser allows to one server.
+  let version = null;
+  async function poll() {
+    try {
+      const res = await fetch("/api/version" + query, { cache: "no-store" });
+      const now = res.ok ? await res.text() : version;
+      // Kept only once the page shows it: a load that failed is tried again at the next poll.
+      if (now !== version && await load()) version = now;
+    } catch (e) {
+      // The server is busy or gone; the next poll tries again.
+    }
+    setTimeout(poll, document.hidden ? 5000 : 1000);
+  }
+  load();
+  poll();
 })();
 </script>
 
