@@ -9,7 +9,9 @@ A person reviews a Markdown document in mdex by selecting text in the rendered p
 
 ## Open the document
 
-Launch mdex with `MDEX_PROJECT` set to the project's name, the name of the main checkout's directory, which is the same in a linked worktree (`basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`). The window title then starts with it, as `my-project — notes.md`, so the person can tell which project's document it is. A document that is already open in a window keeps that window's title:
+In T3 Code, where the `preview_open` tool exists, show the document in the browser pane next to the chat. Run `mdex --url "<file>"`, which prints a local URL and starts a background server on the first call. Open that URL with `preview_open`, and end your reply with the URL as a link. The command exits 1 with `mdex: …` when the file is not a `.md` file; report that error. The person comments in the pane, and the comments go to the same file as comments made in a window.
+
+Elsewhere, launch mdex with `MDEX_PROJECT` set to the project's name, the name of the main checkout's directory, which is the same in a linked worktree (`basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`). The window title then starts with it, as `my-project — notes.md`, so the person can tell which project's document it is. A document that is already open in a window keeps that window's title:
 
 ```sh
 (MDEX_PROJECT="<project>" setsid mdex "<file>" >/dev/null 2>&1 &)
