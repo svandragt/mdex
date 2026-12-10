@@ -29,6 +29,8 @@ Options:
   --comments-path FILE
                   print where FILE's review comments are kept, then exit
   --raise         in a herdr pane, bring forward the windows opened from it, then exit
+  --url FILE      print the address that shows FILE in a browser, starting the server if needed, then exit
+  --serve         serve documents to a browser until killed, with no window
 
 """;
 
@@ -325,7 +327,7 @@ Options:
         }
 
         /** The executable this process runs, so a new window is the same build; argv[0] may be a bare name or a path that no longer resolves. */
-        private static string running_program (string argv0) {
+        public static string running_program (string argv0) {
             try {
                 string exe = GLib.FileUtils.read_link ("/proc/self/exe");
                 // An executable replaced while running reads as "<path> (deleted)", which is not a file.
@@ -649,6 +651,13 @@ public static int main (string[] args) {
     // gala 8.6 (mutter 51) fails to import the DRM syncobj that GTK's Vulkan renderer sends with a popup and drops the connection; GL sends none.
     // shortcut: forces GL whenever GSK_RENDERER is unset; drop it once the compositor imports syncobjs.
     Environment.set_variable ("GSK_RENDERER", "ngl", false);
+    // Neither shows a window, so they run before GTK starts and need no display.
+    if (args.length > 1 && args[1] == "--serve") {
+        return Mdex.Server.serve ();
+    }
+    if (args.length > 1 && args[1] == "--url") {
+        return Mdex.Server.print_url (args.length > 2 ? args[2] : null, Mdex.Application.running_program (args[0]));
+    }
     var app = new Mdex.Application ();
     return app.run (args);
 }

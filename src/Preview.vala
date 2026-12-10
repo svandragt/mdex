@@ -119,11 +119,11 @@ namespace Mdex {
             return node != null && node.get_value_type () == typeof (string) ? node.get_string () : null;
         }
 
-        /** Assembles shell.html from the gresource bundle and loads it once. A call after the shell has loaded does nothing. */
-        public async void load_shell () throws GLib.Error {
-            if (loaded) {
-                return;
-            }
+        /**
+         * Assembles shell.html from the gresource bundle. A served page also lets the page call back to the
+         * server it came from; the GTK preview has no connect-src, so its page may not connect at all.
+         */
+        public static string shell_html (bool served = false) throws GLib.Error {
             string marked = resource_string ("/com/github/svandragt/mdex/web/marked.min.js");
             string css = resource_string ("/com/github/svandragt/mdex/web/github-markdown.css");
             string exporters =
@@ -133,11 +133,22 @@ namespace Mdex {
             // The nonce goes in before the bundles, so a {{NONCE}} inside one stays literal. A new one per load.
             string shell = resource_string ("/com/github/svandragt/mdex/web/shell.html")
                 .replace ("{{NONCE}}", GLib.Uuid.string_random ().replace ("-", ""));
+            if (served) {
+                shell = shell.replace ("default-src 'none';", "default-src 'none'; connect-src 'self';");
+            }
 
-            string html = shell
+            return shell
                 .replace ("/*{{MARKED_JS}}*/", marked)
                 .replace ("/*{{EXPORTERS_JS}}*/", exporters)
                 .replace ("/*{{GITHUB_CSS}}*/", css);
+        }
+
+        /** Loads the shell once. A call after the shell has loaded does nothing. */
+        public async void load_shell () throws GLib.Error {
+            if (loaded) {
+                return;
+            }
+            string html = shell_html ();
 
             ulong handler = 0;
             handler = load_changed.connect ((event) => {
@@ -160,6 +171,88 @@ namespace Mdex {
             uint8[] data = bytes.get_data ();
             data += 0;
             return (string) data;
+        }
+
+        /**
+         * The comments as the page's markQuotes reads them: each one's effective quote and occurrence, and its text as
+         * the tooltip, with the reply under it. The original quote, body, reply and status are there for a list of the comments.
+         */
+        public static Json.Node quotes_node (Comment[] comments) {
+            var list = new Json.Builder ();
+            list.begin_array ();
+            foreach (var c in comments) {
+                string title = c.body;
+                if ((c.reply ?? "").strip () != "") {
+                    title += "\n↳ " + c.reply;
+                }
+                list.begin_object ();
+                list.set_member_name ("id");
+                list.add_string_value (c.id);
+                list.set_member_name ("quote");
+                list.add_string_value (c.effective_quote ());
+                list.set_member_name ("occurrence");
+                list.add_int_value (c.effective_occurrence ());
+                list.set_member_name ("title");
+                list.add_string_value (title);
+                list.set_member_name ("original_quote");
+                list.add_string_value (c.quote);
+                list.set_member_name ("body");
+                list.add_string_value (c.body);
+                list.set_member_name ("reply");
+                if (c.reply != null) {
+                    list.add_string_value (c.reply);
+                } else {
+                    list.add_null_value ();
+                }
+                list.set_member_name ("status");
+                list.add_string_value (c.status);
+                list.end_object ();
+            }
+            list.end_array ();
+            return list.get_root ();
+        }
+
+        /** What the page's markCoverage reads: the plan's quotes of the ticket called ticket_name and the gaps among them. A null plan gives a JSON null. */
+        public static Json.Node coverage_node (Coverage? plan, string ticket_name) {
+            if (plan == null) {
+                return new Json.Node (Json.NodeType.NULL);
+            }
+            var list = new Json.Builder ();
+            list.begin_object ();
+            list.set_member_name ("covered");
+            list.begin_array ();
+            foreach (var c in plan.criteria) {
+                foreach (var q in c.quotes) {
+                    if (!q.is_of (ticket_name)) {
+                        continue;
+                    }
+                    list.begin_object ();
+                    list.set_member_name ("n");
+                    list.add_int_value (c.number);
+                    list.set_member_name ("quote");
+                    list.add_string_value (q.text);
+                    list.set_member_name ("title");
+                    list.add_string_value (c.text);
+                    list.end_object ();
+                }
+            }
+            list.end_array ();
+            list.set_member_name ("gaps");
+            list.begin_array ();
+            foreach (var g in plan.gaps) {
+                if (g.quote == null || !g.quote.is_of (ticket_name)) {
+                    continue;
+                }
+                list.begin_object ();
+                list.set_member_name ("quote");
+                list.add_string_value (g.quote.text);
+                list.set_member_name ("reason");
+                list.add_string_value (g.reason);
+                list.end_object ();
+            }
+            list.end_array ();
+            list.end_object ();
+            return list.get_root ();
         }
 
         /** Debounced entry point for the editor: coalesces rapid keystrokes. */
@@ -207,27 +300,8 @@ namespace Mdex {
             if (!loaded) {
                 return found;
             }
-            var list = new Json.Builder ();
-            list.begin_array ();
-            foreach (var c in comments) {
-                string title = c.body;
-                if ((c.reply ?? "").strip () != "") {
-                    title += "\n↳ " + c.reply;
-                }
-                list.begin_object ();
-                list.set_member_name ("id");
-                list.add_string_value (c.id);
-                list.set_member_name ("quote");
-                list.add_string_value (c.effective_quote ());
-                list.set_member_name ("occurrence");
-                list.add_int_value (c.effective_occurrence ());
-                list.set_member_name ("title");
-                list.add_string_value (title);
-                list.end_object ();
-            }
-            list.end_array ();
             var b = new GLib.VariantBuilder (new GLib.VariantType ("a{sv}"));
-            b.add ("{sv}", "items", new GLib.Variant.string (Json.to_string (list.get_root (), false)));
+            b.add ("{sv}", "items", new GLib.Variant.string (Json.to_string (quotes_node (comments), false)));
             try {
                 var result = yield call_async_javascript_function (
                     "return JSON.stringify(window.mdex.markQuotes(JSON.parse(items)));", -1, b.end (), null, null, null);
@@ -252,46 +326,9 @@ namespace Mdex {
             if (!loaded) {
                 return null;
             }
-            var list = new Json.Builder ();
-            if (plan != null) {
-                list.begin_object ();
-                list.set_member_name ("covered");
-                list.begin_array ();
-                foreach (var c in plan.criteria) {
-                    foreach (var q in c.quotes) {
-                        if (!q.is_of (ticket_name)) {
-                            continue;
-                        }
-                        list.begin_object ();
-                        list.set_member_name ("n");
-                        list.add_int_value (c.number);
-                        list.set_member_name ("quote");
-                        list.add_string_value (q.text);
-                        list.set_member_name ("title");
-                        list.add_string_value (c.text);
-                        list.end_object ();
-                    }
-                }
-                list.end_array ();
-                list.set_member_name ("gaps");
-                list.begin_array ();
-                foreach (var g in plan.gaps) {
-                    if (g.quote == null || !g.quote.is_of (ticket_name)) {
-                        continue;
-                    }
-                    list.begin_object ();
-                    list.set_member_name ("quote");
-                    list.add_string_value (g.quote.text);
-                    list.set_member_name ("reason");
-                    list.add_string_value (g.reason);
-                    list.end_object ();
-                }
-                list.end_array ();
-                list.end_object ();
-            }
             var b = new GLib.VariantBuilder (new GLib.VariantType ("a{sv}"));
             // A builder cannot hold a bare null, so a missing plan is sent as the JSON text of one.
-            b.add ("{sv}", "plan", new GLib.Variant.string (plan != null ? Json.to_string (list.get_root (), false) : "null"));
+            b.add ("{sv}", "plan", new GLib.Variant.string (Json.to_string (coverage_node (plan, ticket_name), false)));
             Gee.Set<string>? missing = null;
             try {
                 var result = yield call_async_javascript_function (

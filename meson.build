@@ -17,6 +17,7 @@ dependencies = [
   dependency('javascriptcoregtk-6.0'),
   dependency('gtksourceview-5'),
   dependency('json-glib-1.0'),
+  dependency('libsoup-3.0'),
   dependency('gee-0.8'),
   valac.find_library('posix'),
 ]
