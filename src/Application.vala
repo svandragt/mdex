@@ -9,6 +9,7 @@ namespace Mdex {
         private string? current_etag = null;
         private GLib.FileMonitor? monitor = null;
         private uint autosave_id = 0;
+        private ulong background_id = 0;
         private DocClaim doc_claim = new DocClaim ();
         private Revisions revisions;
         private string last_saved = "";
@@ -94,12 +95,29 @@ Options:
                     }
                 }
             }
-            if (wanted != null && open_elsewhere (wanted, token)) {
+            bool focus = wants_focus (token, cmdline.getenv ("GIO_LAUNCHED_DESKTOP_FILE_PID") ?? "", args);
+            // A background launch leaves the window that already has the file where it is.
+            if (wanted != null && (focus ? open_elsewhere (wanted, token) : DocClaim.has_owner (wanted.get_path () ?? ""))) {
                 return 0;
             }
 
             if (window == null) {
                 window = new MainWindow (this);
+                if (!focus) {
+                    // Gala focuses a token-less window and GTK 4 cannot map one without focus. Gala ignores a minimise before the
+                    // window is on screen, so wait for the focus itself, then minimise to hand it back.
+                    background_id = window.notify["is-active"].connect (() => {
+                        if (window.is_active) {
+                            stay_in_front ();
+                            window.minimize ();
+                        }
+                    });
+                    // A compositor that maps the window without focus never fires it; a later click must not minimise.
+                    GLib.Timeout.add_seconds (5, () => {
+                        stay_in_front ();
+                        return GLib.Source.REMOVE;
+                    });
+                }
                 window.open_requested.connect ((file) => {
                     if (!open_elsewhere (file, activation_token ())) {
                         open_file.begin (file);
@@ -142,6 +160,7 @@ Options:
                 });
                 window.preview_ready.connect (() => on_preview_ready.begin ());
                 doc_claim.present_requested.connect ((token) => {
+                    stay_in_front ();
                     if (token != "") {
                         window.set_startup_id (token);
                     }
@@ -294,6 +313,14 @@ Options:
             } catch (GLib.Error e) {
                 warning ("could not open %s in a new window: %s", file.get_path (), e.message);
                 window.show_toast ("Could not open a new window");
+            }
+        }
+
+        /** Stops a background launch from minimising its window, once it has, or once someone asks for the window. */
+        private void stay_in_front () {
+            if (background_id != 0) {
+                window.disconnect (background_id);
+                background_id = 0;
             }
         }
 
