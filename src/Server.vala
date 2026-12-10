@@ -10,10 +10,51 @@ namespace Mdex {
 
         private delegate string? Write (Comments comments, Json.Object request);
 
+        // Handlers match by prefix, so each request is checked against these exact paths.
+        private const string[] ROUTES = { "/api/ping", "/doc", "/api/doc", "/api/version", "/api/comment", "/api/status", "/api/edit" };
+
+        [CCode (cname = "flock", cheader_filename = "sys/file.h")]
+        private static extern int flock (int fd, int operation);
+        private const int LOCK_EX = 2;
+        private const int LOCK_NB = 4;
+
+        // Held until this process ends, which is when the kernel releases the lock.
+        private int lock_fd = -1;
+
         private Soup.Server soup = new Soup.Server ("server-header", "mdex");
 
-        /** Listens on a free loopback port and publishes it, with the token, in serve.json for `mdex --url`. */
-        public void start () throws GLib.Error {
+        /**
+         * Takes the lock that makes this the only server of the user. A second server would write its own port and
+         * token to serve.json, and the pages open on the first would lose their server. A file left by a killed
+         * server holds no lock, so it does not stop a start.
+         */
+        private bool take_lock () throws GLib.Error {
+            string file = Path.build_filename (GLib.Environment.get_user_cache_dir (), "mdex", "serve.lock");
+            DirUtils.create_with_parents (Path.get_dirname (file), 0700);
+            int fd = Posix.open (file, Posix.O_RDWR | Posix.O_CREAT | Posix.O_CLOEXEC, 0600);
+            if (fd < 0) {
+                throw new GLib.IOError.FAILED ("cannot open %s: %s", file, GLib.strerror (Posix.errno));
+            }
+            if (flock (fd, LOCK_EX | LOCK_NB) != 0) {
+                int reason = Posix.errno;
+                Posix.close (fd);
+                if (reason == Posix.EWOULDBLOCK) {
+                    return false;
+                }
+                throw new GLib.IOError.FAILED ("cannot lock %s: %s", file, GLib.strerror (reason));
+            }
+            lock_fd = fd;
+            return true;
+        }
+
+        /**
+         * Listens on a free loopback port and publishes it, with the token, in serve.json for `mdex --url`.
+         * Returns false, and does nothing else, when another server runs.
+         */
+        public bool start () throws GLib.Error {
+            if (!take_lock ()) {
+                return false;
+            }
             // Not GLib.Uuid.string_random: it draws from g_random, which is not meant for secrets.
             uint8[] raw = new uint8[16];
             size_t got;
@@ -31,6 +72,8 @@ namespace Mdex {
             soup.add_handler ("/doc", (s, msg, p, query) => {
                 if (served_path (msg, query) != null) {
                     try {
+                        // The address holds the token, and a document can have the browser fetch from other hosts.
+                        msg.get_response_headers ().append ("Referrer-Policy", "no-referrer");
                         reply (msg, 200, "text/html; charset=utf-8", Preview.shell_html (true));
                     } catch (GLib.Error e) {
                         reply (msg, 500, "text/plain", e.message);
@@ -64,6 +107,7 @@ namespace Mdex {
             string file = serve_file ();
             DirUtils.create_with_parents (Path.get_dirname (file), 0700);
             FileUtils.set_contents_full (file, "{\"port\":%u,\"token\":\"%s\"}\n".printf (port, token), -1, FileSetContentsFlags.NONE, 0600);
+            return true;
         }
 
         /** The path as GLib spells it, when it names a regular .md file; null otherwise. The spelling keys the comments, as in `mdex --comments-path`. */
@@ -72,23 +116,22 @@ namespace Mdex {
                 return null;
             }
             string path = GLib.File.new_for_path (raw).get_path ();
-            return path.has_suffix (".md") && FileUtils.test (path, FileTest.IS_REGULAR) ? path : null;
+            // A link is judged by what it leads to, so a .md link cannot serve another file; it keeps its own spelling.
+            string? real = Posix.realpath (path);
+            return path.has_suffix (".md") && real != null && real.has_suffix (".md") && FileUtils.test (real, FileTest.IS_REGULAR) ? path : null;
         }
 
         private static string serve_file () {
             return Path.build_filename (GLib.Environment.get_user_cache_dir (), "mdex", "serve.json");
         }
 
-        /** Runs the server until the process is killed. Does nothing when one already answers. */
+        /** Runs the server until the process is killed. Does nothing when one already runs. */
         public static int serve () {
-            uint port;
-            string token;
-            if (running (out port, out token)) {
-                return 0;
-            }
             var server = new Server ();
             try {
-                server.start ();
+                if (!server.start ()) {
+                    return 0;
+                }
             } catch (GLib.Error e) {
                 printerr ("mdex: cannot start the server: %s\n", e.message);
                 return 1;
@@ -160,6 +203,10 @@ namespace Mdex {
         private bool allowed (Soup.ServerMessage msg, string method, GLib.HashTable<string,string>? query) {
             if (query == null || query["token"] != token) {
                 reply (msg, 403, "text/plain", "forbidden");
+                return false;
+            }
+            if (!strv_contains (ROUTES, msg.get_uri ().get_path ())) {
+                reply (msg, 404, "text/plain", "not found");
                 return false;
             }
             if (msg.get_method () != method) {

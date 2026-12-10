@@ -121,7 +121,8 @@ namespace Mdex {
 
         /**
          * Assembles shell.html from the gresource bundle. A served page also lets the page call back to the
-         * server it came from; the GTK preview has no connect-src, so its page may not connect at all.
+         * server it came from; the GTK preview has no connect-src, so its page may not connect at all. A served
+         * page asks for no referrer, because its address holds the token.
          */
         public static string shell_html (bool served = false) throws GLib.Error {
             string marked = resource_string ("/com/github/svandragt/mdex/web/marked.min.js");
@@ -134,7 +135,8 @@ namespace Mdex {
             string shell = resource_string ("/com/github/svandragt/mdex/web/shell.html")
                 .replace ("{{NONCE}}", GLib.Uuid.string_random ().replace ("-", ""));
             if (served) {
-                shell = shell.replace ("default-src 'none';", "default-src 'none'; connect-src 'self';");
+                shell = shell.replace ("default-src 'none';", "default-src 'none'; connect-src 'self';")
+                    .replace ("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\">\n<meta name=\"referrer\" content=\"no-referrer\">");
             }
 
             return shell

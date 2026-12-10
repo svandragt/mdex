@@ -716,7 +716,10 @@ html, body {
     unescape: unescapeEntities,
 
     render(md) {
-      output.innerHTML = renderBlocks(md || "");
+      const html = renderBlocks(md || "");
+      // A served page sets inert, which parses the HTML apart from the page, so what it drops never takes effect.
+      if (window.mdex.inert) output.replaceChildren(window.mdex.inert(html));
+      else output.innerHTML = html;
       output.querySelectorAll("q").forEach(function (q) {
         if (q.getAttribute("cite") && !q.hasAttribute("title")) q.setAttribute("title", "Quoted from " + q.getAttribute("cite"));
       });
@@ -919,7 +922,22 @@ html, body {
   mdex.setTheme(dark.matches);
   dark.addEventListener("change", function (e) { mdex.setTheme(e.matches); });
 
-  // A document's meta refresh would replace the shell; where the browser has the Navigation API, the page stops its own navigations.
+  // The page's address holds the token, and a document can have the browser fetch from other hosts. A meta element
+  // can set a referrer policy or refresh the page away, an element can set its own referrer policy, and a link's ping
+  // address gets the page's address in a header when the link is clicked; each works once the HTML is in the
+  // page, so it is parsed into a template first and cleaned before it is attached. A style attribute is dropped
+  // there too: the page's style policy is not applied to it while it is parsed in the template, so it could load an image.
+  mdex.inert = function (html) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    template.content.querySelectorAll("meta").forEach(function (m) { m.remove(); });
+    template.content.querySelectorAll("[referrerpolicy], [ping], [style]").forEach(function (e) {
+      ["referrerpolicy", "ping", "style"].forEach(function (name) { e.removeAttribute(name); });
+    });
+    return template.content;
+  };
+
+  // Other navigations of the page's own, such as an area link, are stopped where the browser has the Navigation API.
   window.navigation?.addEventListener("navigate", function (e) {
     if (e.cancelable && !e.hashChange) e.preventDefault();
   });
@@ -1036,6 +1054,7 @@ html, body {
   let seen = null;
   let rendered = null;
 
+  // Whether the page now shows the response to this request, so the caller knows it need not ask again.
   async function load() {
     const mine = ++latest;
     let text;
@@ -1045,25 +1064,32 @@ html, body {
       text = await res.text();
     } catch (e) {
       if (rendered === null) output.textContent = "Cannot load the document.";
-      return;
+      return false;
     }
-    if (mine !== latest || text === seen) return;
-    seen = text;
-    const doc = JSON.parse(text);
-    const y = window.scrollY;
-    if (doc.md !== rendered) {
-      mdex.render(doc.md);
-      rendered = doc.md;
-      tidyLinks();
+    if (mine !== latest) return false;
+    if (text === seen) return true;
+    try {
+      const doc = JSON.parse(text);
+      const y = window.scrollY;
+      if (doc.md !== rendered) {
+        mdex.render(doc.md);
+        rendered = doc.md;
+        tidyLinks();
+      }
+      // Coverage first: a comment's mark is then wrapped inside it, so the comment stays the tooltip under the pointer.
+      mdex.markCoverage(doc.coverage);
+      items = doc.comments;
+      const open = (items || []).filter(function (c) { return c.status === "open"; });
+      const found = mdex.markQuotes(open);
+      lost = new Set(open.filter(function (c, i) { return !found[i]; }).map(function (c) { return c.id; }));
+      showList();
+      window.scrollTo(0, y);
+      seen = text;
+    } catch (e) {
+      console.error(e);
+      return false;
     }
-    // Coverage first: a comment's mark is then wrapped inside it, so the comment stays the tooltip under the pointer.
-    mdex.markCoverage(doc.coverage);
-    items = doc.comments;
-    const open = (items || []).filter(function (c) { return c.status === "open"; });
-    const found = mdex.markQuotes(open);
-    lost = new Set(open.filter(function (c, i) { return !found[i]; }).map(function (c) { return c.id; }));
-    showList();
-    window.scrollTo(0, y);
+    return true;
   }
 
   let target = null;
@@ -1115,10 +1141,8 @@ html, body {
     try {
       const res = await fetch("/api/version" + query, { cache: "no-store" });
       const now = res.ok ? await res.text() : version;
-      if (now !== version) {
-        version = now;
-        load();
-      }
+      // Kept only once the page shows it: a load that failed is tried again at the next poll.
+      if (now !== version && await load()) version = now;
     } catch (e) {
       // The server is busy or gone; the next poll tries again.
     }

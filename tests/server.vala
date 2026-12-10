@@ -252,6 +252,48 @@ private async void run () {
             && gaps.get_object_element (0).get_string_member ("reason") == "nothing to do.");
     }
 
+    // A link is judged by what it points at: a .md name that leads to another file must not serve that file.
+    string secret = Path.build_filename (dir, "secret.txt");
+    string target = Path.build_filename (dir, "target.md");
+    string leak = Path.build_filename (dir, "leak.md");
+    string alias = Path.build_filename (dir, "alias.md");
+    spit (secret, "private");
+    spit (target, "# Target\n");
+    Posix.symlink (secret, leak);
+    Posix.symlink (target, alias);
+    text = yield fetch ("GET", url ("/api/doc", leak, token), null, out status);
+    check ("a .md link to a .txt file is 403", status == 403 && !text.contains ("private"));
+    text = yield fetch ("GET", url ("/api/version", leak, token), null, out status);
+    check ("the version of a .md link to a .txt file is 403", status == 403);
+    text = yield fetch ("POST", url ("/api/comment", null, token), comment_json (leak, "private", "Leaks"), out status);
+    check ("a comment on a .md link to a .txt file is 403 and writes nothing",
+        status == 403 && !FileUtils.test (Mdex.Comments.path_for (leak), FileTest.EXISTS));
+    text = yield fetch ("GET", url ("/api/doc", alias, token), null, out status);
+    check ("a .md link to a .md file is served", status == 200 && text.contains ("Target"));
+    check ("the link keeps its own spelling, which keys its comments", Mdex.Server.doc_path (alias) == alias);
+
+    // A route is its exact path: the server matches handlers by prefix.
+    text = yield fetch ("GET", url ("/docx", doc, token), null, out status);
+    check ("/docx is 404", status == 404);
+    text = yield fetch ("GET", url ("/api/docx", doc, token), null, out status);
+    check ("/api/docx is 404", status == 404);
+
+    // The page must not send its address, which holds the token, to another host.
+    var page = new Soup.Message ("GET", url ("/doc", doc, token));
+    try {
+        yield session.send_and_read_async (page, Priority.DEFAULT, null);
+    } catch (GLib.Error e) {
+        warning ("page: %s", e.message);
+    }
+    check ("the page is sent with Referrer-Policy: no-referrer", page.get_response_headers ().get_one ("Referrer-Policy") == "no-referrer");
+    text = yield fetch ("GET", url ("/doc", doc, token), null, out status);
+    check ("the served page asks for no referrer", text.contains ("<meta name=\"referrer\" content=\"no-referrer\">"));
+    try {
+        check ("the preview's page is as it was", !Mdex.Preview.shell_html ().contains ("name=\"referrer\""));
+    } catch (GLib.Error e) {
+        check ("the preview's page is as it was: %s".printf (e.message), false);
+    }
+
     // The version changes when the document, its comments file or the plan changes, so a page that polls it knows when to reload.
     text = yield fetch ("GET", url ("/api/version", ticket, token), null, out status);
     check ("the version is 200 with a value", status == 200 && text != "");
@@ -292,6 +334,10 @@ public static int main (string[] args) {
     // Before the first call that reads the cache directory, which GLib then remembers.
     Environment.set_variable ("XDG_CACHE_HOME", Path.build_filename (dir, "cache"), true);
 
+    // A lock file that a killed server left behind holds no lock, so it must not stop this start.
+    DirUtils.create_with_parents (Path.build_filename (dir, "cache", "mdex"), 0700);
+    spit (Path.build_filename (dir, "cache", "mdex", "serve.lock"), "");
+
     session = new Soup.Session ();
     server = new Mdex.Server ();
     try {
@@ -308,6 +354,18 @@ public static int main (string[] args) {
         published != null && published.get_int_member ("port") == server.port && published.get_string_member ("token") == server.token);
     Posix.Stat info;
     check ("serve.json is readable by its owner only", Posix.stat (endpoint, out info) == 0 && (info.st_mode & 0777) == 0600);
+
+    // A second server must leave the first one's address and token alone, or the open pages lose their server.
+    var second = new Mdex.Server ();
+    try {
+        second.start ();
+    } catch (GLib.Error e) {
+        // Refusing to start may also be an error.
+    }
+    var kept = parse (slurp (endpoint));
+    check ("a second server leaves serve.json as the first wrote it",
+        kept != null && kept.get_int_member ("port") == server.port && kept.get_string_member ("token") == server.token);
+    check ("a second server does not listen", second.port == 0);
 
     var loop = new MainLoop ();
     run.begin ((obj, res) => loop.quit ());

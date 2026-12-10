@@ -223,17 +223,82 @@ private async void check_scroll (string long_doc) {
     check ("and keeps the scroll position too", (yield ask ("return String(Math.abs(window.scrollY - window.before) < 2);")) == "true");
 }
 
-private async void check_navigation (string meta) {
-    check ("a document with a meta refresh renders", yield open_doc (meta, "Meta"));
+private async void check_navigation (string meta, string how) {
+    check ("a document with a meta refresh renders%s".printf (how), yield open_doc (meta, "Meta"));
     string shell_uri = view.get_uri ();
     yield wait_ms (1500);
-    check ("a meta refresh does not replace the shell", view.get_uri () == shell_uri && (yield ask ("return document.querySelector('#output h1')?.textContent ?? 'none';")) == "Meta");
+    check ("a meta refresh does not replace the shell%s".printf (how), view.get_uri () == shell_uri && (yield ask ("return document.querySelector('#output h1')?.textContent ?? 'none';")) == "Meta");
 
     // A reload from the browser is not a navigation of the page's making, so the page does not stop it.
     yield ask ("window.marker = 1; return '';");
     view.reload ();
-    check ("a reload shows the document again",
+    check ("a reload shows the document again%s".printf (how),
         yield page_has ("window.marker === undefined && document.querySelector('#output h1')?.textContent === 'Meta'"));
+}
+
+/** Runs script at the start of every page the view loads from now on, before the page's own scripts. */
+private void inject (string script) {
+    view.get_user_content_manager ().add_script (new WebKit.UserScript (script, WebKit.UserContentInjectedFrames.ALL_FRAMES, WebKit.UserScriptInjectionTime.START, null, null));
+}
+
+// The server a document's image points at: it records what each request says about where it came from.
+private Soup.Server spy;
+private string[] requests;
+
+private bool spied (string path) {
+    foreach (string request in requests) {
+        if (request.has_prefix (path + " ")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+private async void check_referrer (string with_attribute, string with_meta) {
+    spy = new Soup.Server ("server-header", "spy");
+    spy.add_handler (null, (s, msg, p, query) => {
+        requests += "%s %s".printf (p, msg.get_request_headers ().get_one ("Referer") ?? "");
+        msg.set_status (404, null);
+    });
+    try {
+        spy.listen_local (0, Soup.ServerListenOptions.IPV4_ONLY);
+    } catch (GLib.Error e) {
+        error ("cannot start the spy server: %s", e.message);
+    }
+    uint port = spy.get_uris ().data.get_port ();
+    spit (with_attribute, "# Ref\n\n<img referrerpolicy=\"unsafe-url\" src=\"http://127.0.0.1:%u/attribute.png\">\n\n<div style=\"background:url(http://127.0.0.1:%u/style.png)\">styled</div>\n".printf (port, port));
+    spit (with_meta, "# RefMeta\n\n<meta name=\"referrer\" content=\"unsafe-url\">\n\n<img src=\"http://127.0.0.1:%u/meta.png\">\n".printf (port));
+
+    check ("a document with an image that sets its own referrer policy renders", yield open_doc (with_attribute, "Ref"));
+    check ("the image is still fetched", yield until (() => spied ("/attribute.png")));
+    check ("a document with a meta referrer policy renders", yield open_doc (with_meta, "RefMeta"));
+    check ("the image after it is still fetched", yield until (() => spied ("/meta.png")));
+    yield wait_ms (300);
+    bool leaked = false;
+    foreach (string request in requests) {
+        leaked = leaked || request.contains ("token=");
+    }
+    check ("no request to another host carries the token in its Referer", !leaked);
+    // style-src has no 'unsafe-inline', but a style attribute that arrives through a template is not checked against it.
+    check ("a style attribute in the document loads nothing", !spied ("/style.png"));
+    spy.disconnect ();
+}
+
+// A click on a link with a ping address makes the browser send the page's address, token included, in Ping-From.
+private async void check_ping (string with_ping) {
+    spit (with_ping, "# Ping\n\n<a href=\"https://example.com/p\" ping=\"https://example.com/ping\">go</a>\n");
+    check ("a document with a link that pings renders", yield open_doc (with_ping, "Ping"));
+    check ("the link keeps no ping address", (yield ask ("return String(document.querySelector('#output a').hasAttribute('ping'));")) == "false");
+}
+
+private async void check_catch_up (string flaky) {
+    spit (flaky, "# Flaky\n\nBefore.\n");
+    check ("a document renders", yield open_doc (flaky, "Flaky"));
+    // The page's next fetch of the document fails once, as a network error does.
+    yield ask ("window.failNextDoc = 1; return '';");
+    spit (flaky, "# Flaky\n\nAfter the failure.\n");
+    check ("a fetch that failed was made", yield page_has ("window.failedDocs === 1"));
+    check ("the page catches up after a failed load without another change", yield page_has ("document.getElementById('output').textContent.includes('After the failure')"));
 }
 
 private async void check_coverage (string ticket) {
@@ -261,8 +326,16 @@ private async void run () {
     yield check_document (doc);
     yield check_commenting (fresh);
     yield check_scroll (long_doc);
+    yield check_catch_up (Path.build_filename (dir, "flaky.md"));
+    yield check_referrer (Path.build_filename (dir, "ref.md"), Path.build_filename (dir, "refmeta.md"));
+    yield check_ping (Path.build_filename (dir, "ping.md"));
     yield check_coverage (ticket);
-    yield check_navigation (meta);
+    yield check_navigation (meta, "");
+    // A browser without the Navigation API has only the page's own handling of the document to stop a meta refresh.
+    inject ("Object.defineProperty(window, 'navigation', { value: undefined, configurable: true });");
+    bool opened = yield open_doc (doc, "Title");
+    check ("the Navigation API is gone for the rest", opened && (yield ask ("return typeof window.navigation;")) == "undefined");
+    yield check_navigation (meta, " without the Navigation API");
 }
 
 public static int main (string[] args) {
@@ -287,6 +360,8 @@ public static int main (string[] args) {
 
     var loop = new GLib.MainLoop ();
     view = new WebKit.WebView ();
+    // For check_catch_up: a page fetch of the document that fails when the test says so, and counts how often it did.
+    inject ("const real = window.fetch; window.failNextDoc = 0; window.failedDocs = 0; window.fetch = function (resource, init) { if (String(resource).startsWith('/api/doc') && window.failNextDoc > 0) { window.failNextDoc--; window.failedDocs++; return Promise.reject(new TypeError('injected failure')); } return real.call(window, resource, init); };");
     // Selections and layout need a shown view.
     var window = new Gtk.Window ();
     window.set_default_size (500, 700);
