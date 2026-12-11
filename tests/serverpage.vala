@@ -320,6 +320,14 @@ private async void check_export_menu (string path) {
     yield ask ("[...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); return '';");
     check ("choosing Slack message copies the document as Slack text", yield page_has ("window.copied?.includes('*bold*') && !window.copied.includes('**')"));
     check ("the menu closes and a status shows", yield page_has ("document.getElementById('mdex-menu-list').hidden && document.getElementById('mdex-status').textContent.includes('Slack message')"));
+
+    // A browser with writeText but no rich clipboard still gets the plain text.
+    yield ask ("window.copied = null; navigator.clipboard.write = undefined; document.getElementById('mdex-menu').click(); [...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); return '';");
+    check ("without a rich clipboard the plain text is copied", yield page_has ("window.copied?.includes('*bold*')"));
+
+    // An exporter that throws still closes the menu and says so.
+    yield ask ("const run = mdex.run; mdex.run = () => { throw new Error('boom'); }; document.getElementById('mdex-menu').click(); [...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); setTimeout(() => { mdex.run = run; }, 500); return '';");
+    check ("a failing export closes the menu and reports it", yield page_has ("document.getElementById('mdex-menu-list').hidden && document.getElementById('mdex-status').textContent === 'Copy failed'"));
 }
 
 private async void run () {

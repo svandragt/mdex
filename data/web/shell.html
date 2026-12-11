@@ -985,17 +985,18 @@ html, body {
     statusTimer = setTimeout(function () { statusBox.hidden = true; }, 2000);
   }
   function exportTo(exporter) {
-    const selected = mdex.selectedSource();
-    const r = JSON.parse(mdex.run(exporter.id, selected || rendered));
-    // A browser without ClipboardItem throws here rather than rejecting, so the failure still reaches the status.
-    const copying = Promise.resolve().then(function () { return r.html
-      ? navigator.clipboard.write([new ClipboardItem({
-          "text/html": new Blob([r.html], { type: "text/html" }),
-          "text/plain": new Blob([r.text], { type: "text/plain" }),
-        })])
-      : navigator.clipboard.writeText(r.text); });
     showMenu(false);
-    copying.then(
+    const selected = mdex.selectedSource();
+    if (!selected && !rendered) { say("Nothing to copy"); return; }
+    // Each step runs inside the chain, so an exporter that throws or a browser without ClipboardItem reaches the status.
+    Promise.resolve().then(function () {
+      const r = JSON.parse(mdex.run(exporter.id, selected || rendered));
+      if (!r.html || !navigator.clipboard.write || typeof ClipboardItem === "undefined") return navigator.clipboard.writeText(r.text);
+      return navigator.clipboard.write([new ClipboardItem({
+        "text/html": new Blob([r.html], { type: "text/html" }),
+        "text/plain": new Blob([r.text], { type: "text/plain" }),
+      })]).catch(function () { return navigator.clipboard.writeText(r.text); });
+    }).then(
       function () { say(selected ? "Copied selection as " + exporter.label : "Copied " + exporter.label + " to clipboard"); },
       function () { say("Copy failed"); }
     );
