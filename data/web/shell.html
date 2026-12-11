@@ -211,6 +211,8 @@ html, body {
  * The list is a side panel beside the document where there is room, and covers it in a narrow window.
  */
 #mdex-toggle,
+#mdex-menu,
+#mdex-menu-list button,
 #mdex-panel button {
   padding: 2px 10px;
   font: 13px/1.5 system-ui, sans-serif;
@@ -221,11 +223,44 @@ html, body {
   cursor: pointer;
 }
 
-#mdex-toggle {
+/* The toggle's label grows with the comment count, so the two buttons share a row instead of fixed offsets. */
+#mdex-bar {
   position: fixed;
   top: 8px;
   right: 8px;
   z-index: 30;
+  display: flex;
+  gap: 6px;
+}
+
+#mdex-menu-list,
+#mdex-status {
+  position: fixed;
+  right: 8px;
+  z-index: 30;
+  padding: 4px;
+  font: 13px/1.5 system-ui, sans-serif;
+  color: var(--fgColor-default, #1f2328);
+  background-color: var(--bgColor-default, #ffffff);
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 6px;
+}
+
+#mdex-menu-list {
+  top: 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#mdex-menu-list[hidden],
+#mdex-status[hidden] {
+  display: none;
+}
+
+#mdex-status {
+  bottom: 8px;
+  padding: 4px 10px;
 }
 
 #mdex-panel,
@@ -363,7 +398,9 @@ html, body {
   }
 
   #mdex-comment,
-  #mdex-toggle,
+  #mdex-bar,
+  #mdex-menu-list,
+  #mdex-status,
   #mdex-panel,
   #mdex-ask {
     display: none;
@@ -915,8 +952,58 @@ html, body {
   const askInput = h("input", { type: "text", placeholder: "Comment" });
   const askNote = h("div", { className: "mdex-lost" });
   const ask = h("div", { id: "mdex-ask", hidden: true }, askQuote, askInput, askNote);
-  document.body.append(toggle, panel, ask);
+  const menuButton = h("button", { id: "mdex-menu", type: "button", textContent: "\u2630" });
+  menuButton.setAttribute("aria-label", "Export");
+  menuButton.setAttribute("aria-haspopup", "menu");
+  menuButton.setAttribute("aria-expanded", "false");
+  const menuList = h("div", { id: "mdex-menu-list", hidden: true });
+  menuList.setAttribute("role", "menu");
+  const statusBox = h("div", { id: "mdex-status", hidden: true });
+  statusBox.setAttribute("role", "status");
+  document.body.append(h("div", { id: "mdex-bar" }, menuButton, toggle), menuList, statusBox, panel, ask);
   document.documentElement.classList.add("mdex-served");
+
+  // The exporters register in the last script, after this one runs, so the items are made on the first open.
+  function fillMenu() {
+    JSON.parse(mdex.list()).forEach(function (exporter) {
+      const item = h("button", { type: "button", textContent: exporter.label, onclick: function () { exportTo(exporter); } });
+      item.setAttribute("role", "menuitem");
+      item.addEventListener("mousedown", function (e) { e.preventDefault(); }); // keeps the selection
+      menuList.append(item);
+    });
+  }
+  function showMenu(open) {
+    if (open && !menuList.children.length) fillMenu();
+    menuList.hidden = !open;
+    menuButton.setAttribute("aria-expanded", String(open));
+  }
+  let statusTimer = 0;
+  function say(text) {
+    statusBox.textContent = text;
+    statusBox.hidden = false;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(function () { statusBox.hidden = true; }, 2000);
+  }
+  function exportTo(exporter) {
+    const selected = mdex.selectedSource();
+    const r = JSON.parse(mdex.run(exporter.id, selected || rendered));
+    // A browser without ClipboardItem throws here rather than rejecting, so the failure still reaches the status.
+    const copying = Promise.resolve().then(function () { return r.html
+      ? navigator.clipboard.write([new ClipboardItem({
+          "text/html": new Blob([r.html], { type: "text/html" }),
+          "text/plain": new Blob([r.text], { type: "text/plain" }),
+        })])
+      : navigator.clipboard.writeText(r.text); });
+    showMenu(false);
+    copying.then(
+      function () { say(selected ? "Copied selection as " + exporter.label : "Copied " + exporter.label + " to clipboard"); },
+      function () { say("Copy failed"); }
+    );
+  }
+  menuButton.addEventListener("mousedown", function (e) { e.preventDefault(); });
+  menuButton.addEventListener("click", function () { showMenu(menuList.hidden); });
+  document.addEventListener("mousedown", function (e) { if (!menuList.contains(e.target) && e.target !== menuButton) showMenu(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") showMenu(false); });
 
   const dark = window.matchMedia("(prefers-color-scheme: dark)");
   mdex.setTheme(dark.matches);
