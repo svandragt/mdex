@@ -1050,7 +1050,9 @@ html, body {
   document.addEventListener("mousedown", function (e) { if (!menuList.contains(e.target) && e.target !== menuButton) showMenu(false); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") showMenu(false); });
 
-  mdex.setTheme(false); // light on every device: the dark colours were hard to read on a phone
+  const dark = window.matchMedia("(prefers-color-scheme: dark)");
+  mdex.setTheme(dark.matches);
+  dark.addEventListener("change", function (e) { mdex.setTheme(e.matches); });
 
   // The page's address holds the token, and a document can have the browser fetch from other hosts. A meta element
   // can set a referrer policy or refresh the page away, an element can set its own referrer policy, and a link's ping

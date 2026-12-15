@@ -125,12 +125,10 @@ private async void check_document (string doc) {
 
     check ("the served page renders the document with no WebKit handler", yield open_doc (doc, "Title"));
     check ("the document's comment is underlined", yield page_has ("document.querySelector('#output mark.mdex-comment')?.dataset.id === 'c1'"));
-    // The test browser cannot ask for dark, so the check also looks for a script that would follow the browser's scheme.
-    check ("the page stays light whatever the browser's scheme",
-        yield page_has ("document.documentElement.dataset.theme === 'light' && ![...document.scripts].some(s => s.textContent.includes('matchMedia(\"(prefers-color-scheme'))"));
-    // github-markdown.css puts its dark colours on .markdown-body when the browser is dark; this rule stands in for it.
-    yield ask ("document.styleSheets[0].insertRule('.markdown-body { --bgColor-default: #0d1117; --fgColor-default: #f0f6fc; }', document.styleSheets[0].cssRules.length); return '';");
-    check ("the forced light theme beats the GitHub dark colours on the document",
+    check ("the page is told which theme to use", (yield ask ("return document.documentElement.dataset.theme ?? 'none';")) != "none");
+    // github-markdown.css puts its colours on .markdown-body for the browser's scheme; this dark rule stands in for it.
+    yield ask ("mdex.setTheme(false); document.styleSheets[0].insertRule('.markdown-body { --bgColor-default: #0d1117; --fgColor-default: #f0f6fc; }', document.styleSheets[0].cssRules.length); return '';");
+    check ("the theme the page is told beats the GitHub colours for the browser's scheme on the document",
         yield page_has ("getComputedStyle(document.querySelector('.markdown-body')).backgroundColor === 'rgb(255, 255, 255)'"));
     yield ask ("document.styleSheets[0].deleteRule(document.styleSheets[0].cssRules.length - 1); return '';");
 
