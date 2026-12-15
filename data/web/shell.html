@@ -981,6 +981,7 @@ html, body {
   }
   function showMenu(open) {
     if (open && !menuList.children.length) fillMenu();
+    if (open) statusBox.hidden = true; // it sits where the menu opens
     menuList.hidden = !open;
     menuButton.setAttribute("aria-expanded", String(open));
   }

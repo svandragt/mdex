@@ -330,6 +330,9 @@ private async void check_export_menu (string path) {
     check ("the menu closes and a status shows", yield page_has ("document.getElementById('mdex-menu-list').hidden && document.getElementById('mdex-status').textContent.includes('Slack message')"));
     // A phone's own bars can cover the bottom of the page, so the status shows under the menu button.
     check ("the status shows under the menu button", yield page_has ("document.getElementById('mdex-status').getBoundingClientRect().top >= document.getElementById('mdex-menu').getBoundingClientRect().bottom && document.getElementById('mdex-status').getBoundingClientRect().top < 120"));
+    check ("opening the menu hides the status, which would cover its first item",
+        (yield ask ("document.getElementById('mdex-menu').click(); return String(document.getElementById('mdex-status').hidden);")) == "true");
+    yield ask ("document.getElementById('mdex-menu').click(); return '';");
 
     // A browser with writeText but no rich clipboard still gets the plain text.
     yield ask ("window.copied = null; navigator.clipboard.write = undefined; document.getElementById('mdex-menu').click(); [...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); return '';");
