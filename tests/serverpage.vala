@@ -328,21 +328,25 @@ private async void check_export_menu (string path) {
     check ("choosing Slack message copies the document as Slack text", yield page_has ("window.copied?.includes('*bold*') && !window.copied.includes('**')"));
     check ("the Slack copy carries HTML too", yield page_has ("window.copiedHtml?.includes('<b>bold</b>') || window.copiedHtml?.includes('<strong>bold</strong>')"));
     check ("the menu closes and a status shows", yield page_has ("document.getElementById('mdex-menu-list').hidden && document.getElementById('mdex-status').textContent.includes('Slack message')"));
+    // A phone's own bars can cover the bottom of the page, so the status shows under the menu button.
+    check ("the status shows under the menu button", yield page_has ("document.getElementById('mdex-status').getBoundingClientRect().top >= document.getElementById('mdex-menu').getBoundingClientRect().bottom && document.getElementById('mdex-status').getBoundingClientRect().top < 120"));
 
     // A browser with writeText but no rich clipboard still gets the plain text.
     yield ask ("window.copied = null; navigator.clipboard.write = undefined; document.getElementById('mdex-menu').click(); [...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); return '';");
     check ("without a rich clipboard the plain text is copied", yield page_has ("window.copied?.includes('*bold*')"));
 
+    // An exporter that throws still closes the menu and says so.
+    yield ask ("window.realRun = mdex.run; mdex.run = () => { throw new Error('boom'); }; document.getElementById('mdex-menu').click(); [...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); return '';");
+    check ("a failing export closes the menu and reports it", yield page_has ("document.getElementById('mdex-menu-list').hidden && document.getElementById('mdex-status').textContent === 'Copy failed'"));
+
+    // Last, because it takes navigator.clipboard and document.execCommand away for the rest of the page.
     // Safari on a plain-http address has no navigator.clipboard. The test browser runs no real copy, so the stub
     // sends the copy event the browser would send and keeps what the page puts in it.
-    yield ask ("window.copied = null; window.copiedHtml = null; Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); document.execCommand = cmd => { const data = new DataTransfer(); document.dispatchEvent(new ClipboardEvent(cmd, { clipboardData: data, cancelable: true })); window.copied = data.getData('text/plain') || window.getSelection().toString(); window.copiedHtml = data.getData('text/html'); return true; }; document.getElementById('mdex-menu').click(); [...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); return '';");
+    yield ask ("mdex.run = window.realRun; window.copied = null; window.copiedHtml = null; Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); document.execCommand = cmd => { const data = new DataTransfer(); document.dispatchEvent(new ClipboardEvent(cmd, { clipboardData: data, cancelable: true })); window.copied = data.getData('text/plain'); window.copiedHtml = data.getData('text/html'); return true; }; const menu = document.getElementById('mdex-menu'); menu.focus(); menu.click(); [...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); return '';");
     check ("without navigator.clipboard the Slack text is copied", yield page_has ("window.copied?.includes('*bold*')"));
     check ("without navigator.clipboard the copy carries HTML too", yield page_has ("window.copiedHtml?.includes('<b>bold</b>') || window.copiedHtml?.includes('<strong>bold</strong>')"));
     check ("without navigator.clipboard a status shows", yield page_has ("document.getElementById('mdex-status').textContent.includes('Slack message')"));
-
-    // An exporter that throws still closes the menu and says so.
-    yield ask ("const run = mdex.run; mdex.run = () => { throw new Error('boom'); }; document.getElementById('mdex-menu').click(); [...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); setTimeout(() => { mdex.run = run; }, 500); return '';");
-    check ("a failing export closes the menu and reports it", yield page_has ("document.getElementById('mdex-menu-list').hidden && document.getElementById('mdex-status').textContent === 'Copy failed'"));
+    check ("without navigator.clipboard focus goes back where it was", yield page_has ("document.activeElement?.id === 'mdex-menu'"));
 }
 
 private async void run () {

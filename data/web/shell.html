@@ -10,8 +10,8 @@
  * github-markdown.css only sets its colour custom properties inside
  * prefers-color-scheme media queries. setTheme() needs to force a scheme
  * regardless of the OS setting, so the same variable sets are duplicated
- * here keyed off html[data-theme] instead of a media query, on .markdown-body too
- * because the GitHub rules set them there.
+ * here keyed off html[data-theme] instead of a media query, and on .markdown-body,
+ * where the GitHub rules set them.
  */
 html[data-theme="dark"],
 html[data-theme="dark"] .markdown-body {
@@ -249,8 +249,13 @@ html, body {
   border-radius: 6px;
 }
 
-#mdex-menu-list {
+/* Under the menu button, because a phone's own bars can cover the bottom of the page. */
+#mdex-menu-list,
+#mdex-status {
   top: 40px;
+}
+
+#mdex-menu-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -262,7 +267,6 @@ html, body {
 }
 
 #mdex-status {
-  bottom: 8px;
   padding: 4px 10px;
 }
 
@@ -989,6 +993,7 @@ html, body {
   }
   // Safari copies only while something is selected, so a hidden text box holds the plain text and the copy event adds the HTML.
   function copyBySelection(r) {
+    const focused = document.activeElement;
     const page = window.getSelection();
     const ranges = [];
     for (let i = 0; i < page.rangeCount; i++) ranges.push(page.getRangeAt(i));
@@ -1008,6 +1013,7 @@ html, body {
     } finally {
       document.removeEventListener("copy", fill);
       box.remove();
+      if (focused) focused.focus({ preventScroll: true });
       page.removeAllRanges();
       ranges.forEach(function (range) { page.addRange(range); });
     }
@@ -1043,7 +1049,7 @@ html, body {
   document.addEventListener("mousedown", function (e) { if (!menuList.contains(e.target) && e.target !== menuButton) showMenu(false); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") showMenu(false); });
 
-  mdex.setTheme(false); // light on every device: the user found the dark theme hard to read on a phone
+  mdex.setTheme(false); // light on every device: the dark colours were hard to read on a phone
 
   // The page's address holds the token, and a document can have the browser fetch from other hosts. A meta element
   // can set a referrer policy or refresh the page away, an element can set its own referrer policy, and a link's ping
