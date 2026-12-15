@@ -984,10 +984,44 @@ html, body {
     clearTimeout(statusTimer);
     statusTimer = setTimeout(function () { statusBox.hidden = true; }, 2000);
   }
+  // Safari copies only while something is selected, so a hidden text box holds the plain text and the copy event adds the HTML.
+  function copyBySelection(r) {
+    const page = window.getSelection();
+    const ranges = [];
+    for (let i = 0; i < page.rangeCount; i++) ranges.push(page.getRangeAt(i));
+    const box = h("textarea", { value: r.text, readOnly: true });
+    box.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px"; // 16px stops iOS zooming in on focus
+    const fill = function (e) {
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", r.text);
+      if (r.html) e.clipboardData.setData("text/html", r.html);
+    };
+    document.body.append(box);
+    box.focus();
+    box.setSelectionRange(0, r.text.length);
+    document.addEventListener("copy", fill);
+    try {
+      return document.execCommand("copy");
+    } finally {
+      document.removeEventListener("copy", fill);
+      box.remove();
+      page.removeAllRanges();
+      ranges.forEach(function (range) { page.addRange(range); });
+    }
+  }
   function exportTo(exporter) {
     showMenu(false);
     const selected = mdex.selectedSource();
     if (!selected && !rendered) { say("Nothing to copy"); return; }
+    if (!navigator.clipboard) {
+      // Safari gives a page on plain http no navigator.clipboard; this copy must run inside the tap, so outside the chain.
+      try {
+        const r = JSON.parse(mdex.run(exporter.id, selected || rendered));
+        if (!copyBySelection(r)) throw new Error("copy refused");
+        say(selected ? "Copied selection as " + exporter.label : "Copied " + exporter.label + " to clipboard");
+      } catch (e) { say("Copy failed"); }
+      return;
+    }
     // Each step runs inside the chain, so an exporter that throws or a browser without ClipboardItem reaches the status.
     Promise.resolve().then(function () {
       const r = JSON.parse(mdex.run(exporter.id, selected || rendered));
