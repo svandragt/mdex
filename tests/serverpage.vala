@@ -316,9 +316,10 @@ private async void check_export_menu (string path) {
         yield page_has ("document.querySelectorAll('#mdex-menu-list [role=menuitem]').length === JSON.parse(window.mdex.list()).length && [...document.querySelectorAll('#mdex-menu-list button')].some(b => b.textContent === 'Slack message')"));
 
     // No real clipboard in the test: the stub keeps the plain text of whatever is written.
-    yield ask ("window.copied = null; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.copied = t; return Promise.resolve(); }, write: items => items[0].getType('text/plain').then(b => b.text()).then(t => { window.copied = t; }) }, configurable: true }); return '';");
+    yield ask ("window.copied = null; window.copiedHtml = null; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.copied = t; return Promise.resolve(); }, write: items => Promise.all([items[0].getType('text/plain'), items[0].getType('text/html')]).then(bs => Promise.all(bs.map(b => b.text()))).then(([t, html]) => { window.copied = t; window.copiedHtml = html; }) }, configurable: true }); return '';");
     yield ask ("[...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); return '';");
     check ("choosing Slack message copies the document as Slack text", yield page_has ("window.copied?.includes('*bold*') && !window.copied.includes('**')"));
+    check ("the Slack copy carries HTML too", yield page_has ("window.copiedHtml?.includes('<b>bold</b>') || window.copiedHtml?.includes('<strong>bold</strong>')"));
     check ("the menu closes and a status shows", yield page_has ("document.getElementById('mdex-menu-list').hidden && document.getElementById('mdex-status').textContent.includes('Slack message')"));
 
     // A browser with writeText but no rich clipboard still gets the plain text.
