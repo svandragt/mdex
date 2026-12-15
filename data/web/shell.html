@@ -999,7 +999,7 @@ html, body {
     const ranges = [];
     for (let i = 0; i < page.rangeCount; i++) ranges.push(page.getRangeAt(i));
     const box = h("textarea", { value: r.text, readOnly: true });
-    box.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px"; // 16px stops iOS zooming in on focus
+    box.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
     const fill = function (e) {
       e.preventDefault();
       e.clipboardData.setData("text/plain", r.text);
