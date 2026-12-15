@@ -306,6 +306,31 @@ private async void check_coverage (string ticket) {
     check ("a ticket with a plan shows its coverage", yield page_has ("document.querySelector('#output mark.mdex-covered')"));
 }
 
+private async void check_export_menu (string path) {
+    check ("a document with bold text renders", yield open_doc (path, "Menu"));
+    check ("the page has an export menu button", yield page_has ("document.getElementById('mdex-menu')"));
+    check ("the menu is closed at first", yield page_has ("document.getElementById('mdex-menu-list')?.hidden === true"));
+    yield ask ("document.getElementById('mdex-menu').click(); return '';");
+    check ("the button opens the menu", yield page_has ("document.getElementById('mdex-menu-list').hidden === false"));
+    check ("the menu lists one item per exporter, Slack message included",
+        yield page_has ("document.querySelectorAll('#mdex-menu-list [role=menuitem]').length === JSON.parse(window.mdex.list()).length && [...document.querySelectorAll('#mdex-menu-list button')].some(b => b.textContent === 'Slack message')"));
+
+    // No real clipboard in the test: the stub keeps the plain text of whatever is written.
+    yield ask ("window.copied = null; window.copiedHtml = null; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.copied = t; return Promise.resolve(); }, write: items => Promise.all([items[0].getType('text/plain'), items[0].getType('text/html')]).then(bs => Promise.all(bs.map(b => b.text()))).then(([t, html]) => { window.copied = t; window.copiedHtml = html; }) }, configurable: true }); return '';");
+    yield ask ("[...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); return '';");
+    check ("choosing Slack message copies the document as Slack text", yield page_has ("window.copied?.includes('*bold*') && !window.copied.includes('**')"));
+    check ("the Slack copy carries HTML too", yield page_has ("window.copiedHtml?.includes('<b>bold</b>') || window.copiedHtml?.includes('<strong>bold</strong>')"));
+    check ("the menu closes and a status shows", yield page_has ("document.getElementById('mdex-menu-list').hidden && document.getElementById('mdex-status').textContent.includes('Slack message')"));
+
+    // A browser with writeText but no rich clipboard still gets the plain text.
+    yield ask ("window.copied = null; navigator.clipboard.write = undefined; document.getElementById('mdex-menu').click(); [...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); return '';");
+    check ("without a rich clipboard the plain text is copied", yield page_has ("window.copied?.includes('*bold*')"));
+
+    // An exporter that throws still closes the menu and says so.
+    yield ask ("const run = mdex.run; mdex.run = () => { throw new Error('boom'); }; document.getElementById('mdex-menu').click(); [...document.querySelectorAll('#mdex-menu-list button')].find(b => b.textContent === 'Slack message').click(); setTimeout(() => { mdex.run = run; }, 500); return '';");
+    check ("a failing export closes the menu and reports it", yield page_has ("document.getElementById('mdex-menu-list').hidden && document.getElementById('mdex-status').textContent === 'Copy failed'"));
+}
+
 private async void run () {
     string doc = Path.build_filename (dir, "doc.md");
     string fresh = Path.build_filename (dir, "fresh.md");
@@ -330,6 +355,9 @@ private async void run () {
     yield check_referrer (Path.build_filename (dir, "ref.md"), Path.build_filename (dir, "refmeta.md"));
     yield check_ping (Path.build_filename (dir, "ping.md"));
     yield check_coverage (ticket);
+    string menu = Path.build_filename (dir, "menu.md");
+    spit (menu, "# Menu\n\nSome **bold** words.\n");
+    yield check_export_menu (menu);
     yield check_navigation (meta, "");
     // A browser without the Navigation API has only the page's own handling of the document to stop a meta refresh.
     inject ("Object.defineProperty(window, 'navigation', { value: undefined, configurable: true });");
