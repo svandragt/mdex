@@ -10,9 +10,11 @@
  * github-markdown.css only sets its colour custom properties inside
  * prefers-color-scheme media queries. setTheme() needs to force a scheme
  * regardless of the OS setting, so the same variable sets are duplicated
- * here keyed off html[data-theme] instead of a media query.
+ * here keyed off html[data-theme] instead of a media query, on .markdown-body too
+ * because the GitHub rules set them there.
  */
-html[data-theme="dark"] {
+html[data-theme="dark"],
+html[data-theme="dark"] .markdown-body {
     color-scheme: dark;
     --focus-outlineColor: #1f6feb;
     --fgColor-default: #f0f6fc;
@@ -65,7 +67,8 @@ html[data-theme="dark"] {
     --color-prettylights-syntax-meta-diff-range: #d2a8ff;
     --color-prettylights-syntax-sublimelinter-gutter-mark: #3d444d;
 }
-html[data-theme="light"] {
+html[data-theme="light"],
+html[data-theme="light"] .markdown-body {
     color-scheme: light;
     --focus-outlineColor: #0969da;
     --fgColor-default: #1f2328;
