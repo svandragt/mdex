@@ -125,7 +125,9 @@ private async void check_document (string doc) {
 
     check ("the served page renders the document with no WebKit handler", yield open_doc (doc, "Title"));
     check ("the document's comment is underlined", yield page_has ("document.querySelector('#output mark.mdex-comment')?.dataset.id === 'c1'"));
-    check ("the page is told which theme to use", (yield ask ("return document.documentElement.dataset.theme ?? 'none';")) != "none");
+    // The test browser cannot ask for dark, so the check also looks for a script that would follow the browser's scheme.
+    check ("the page stays light whatever the browser's scheme",
+        yield page_has ("document.documentElement.dataset.theme === 'light' && ![...document.scripts].some(s => s.textContent.includes('matchMedia(\"(prefers-color-scheme'))"));
 
     // A link opens in a new tab if it is a web or mail link, and is no link otherwise, so the shell is never replaced.
     string links = yield ask ("return JSON.stringify([...document.querySelectorAll('#output a')].map(a => [a.getAttribute('href'), a.target, a.rel]));");
