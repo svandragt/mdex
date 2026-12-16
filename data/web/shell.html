@@ -10,9 +10,11 @@
  * github-markdown.css only sets its colour custom properties inside
  * prefers-color-scheme media queries. setTheme() needs to force a scheme
  * regardless of the OS setting, so the same variable sets are duplicated
- * here keyed off html[data-theme] instead of a media query.
+ * here keyed off html[data-theme] instead of a media query, and on .markdown-body,
+ * where the GitHub rules set them.
  */
-html[data-theme="dark"] {
+html[data-theme="dark"],
+html[data-theme="dark"] .markdown-body {
     color-scheme: dark;
     --focus-outlineColor: #1f6feb;
     --fgColor-default: #f0f6fc;
@@ -65,7 +67,8 @@ html[data-theme="dark"] {
     --color-prettylights-syntax-meta-diff-range: #d2a8ff;
     --color-prettylights-syntax-sublimelinter-gutter-mark: #3d444d;
 }
-html[data-theme="light"] {
+html[data-theme="light"],
+html[data-theme="light"] .markdown-body {
     color-scheme: light;
     --focus-outlineColor: #0969da;
     --fgColor-default: #1f2328;
@@ -246,8 +249,13 @@ html, body {
   border-radius: 6px;
 }
 
-#mdex-menu-list {
+/* Under the menu button, because a phone's own bars can cover the bottom of the page. */
+#mdex-menu-list,
+#mdex-status {
   top: 40px;
+}
+
+#mdex-menu-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -259,7 +267,6 @@ html, body {
 }
 
 #mdex-status {
-  bottom: 8px;
   padding: 4px 10px;
 }
 
@@ -974,6 +981,7 @@ html, body {
   }
   function showMenu(open) {
     if (open && !menuList.children.length) fillMenu();
+    if (open) statusBox.hidden = true; // it sits where the menu opens
     menuList.hidden = !open;
     menuButton.setAttribute("aria-expanded", String(open));
   }
@@ -984,10 +992,46 @@ html, body {
     clearTimeout(statusTimer);
     statusTimer = setTimeout(function () { statusBox.hidden = true; }, 2000);
   }
+  // Safari copies only while something is selected, so a hidden text box holds the plain text and the copy event adds the HTML.
+  function copyBySelection(r) {
+    const focused = document.activeElement;
+    const page = window.getSelection();
+    const ranges = [];
+    for (let i = 0; i < page.rangeCount; i++) ranges.push(page.getRangeAt(i));
+    const box = h("textarea", { value: r.text, readOnly: true });
+    box.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+    const fill = function (e) {
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", r.text);
+      if (r.html) e.clipboardData.setData("text/html", r.html);
+    };
+    document.body.append(box);
+    box.focus();
+    box.setSelectionRange(0, r.text.length);
+    document.addEventListener("copy", fill);
+    try {
+      return document.execCommand("copy");
+    } finally {
+      document.removeEventListener("copy", fill);
+      box.remove();
+      if (focused) focused.focus({ preventScroll: true });
+      page.removeAllRanges();
+      ranges.forEach(function (range) { page.addRange(range); });
+    }
+  }
   function exportTo(exporter) {
     showMenu(false);
     const selected = mdex.selectedSource();
     if (!selected && !rendered) { say("Nothing to copy"); return; }
+    if (!navigator.clipboard) {
+      // Safari gives a page on plain http no navigator.clipboard; this copy must run inside the tap, so outside the chain.
+      try {
+        const r = JSON.parse(mdex.run(exporter.id, selected || rendered));
+        if (!copyBySelection(r)) throw new Error("copy refused");
+        say(selected ? "Copied selection as " + exporter.label : "Copied " + exporter.label + " to clipboard");
+      } catch (e) { say("Copy failed"); }
+      return;
+    }
     // Each step runs inside the chain, so an exporter that throws or a browser without ClipboardItem reaches the status.
     Promise.resolve().then(function () {
       const r = JSON.parse(mdex.run(exporter.id, selected || rendered));
